@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auris OBD2</title>
+<style>
+body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#111827;color:#f9fafb;margin:0;padding:16px}
+h1{font-size:24px;margin:0 0 8px}h2{font-size:19px;margin:20px 0 4px}
+button{background:#f59e0b;color:#111827;border:0;border-radius:12px;padding:14px 18px;font-size:17px;font-weight:700;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.card{background:#1f2937;border-radius:16px;padding:16px}.label{color:#9ca3af;font-size:13px}.value{font-size:32px;font-weight:800;margin-top:6px}.unit{font-size:15px;color:#9ca3af}
+.small .value{font-size:23px}
+#log{white-space:pre-wrap;background:#030712;border-radius:12px;padding:12px;margin-top:16px;color:#d1d5db;font-size:13px;max-height:240px;overflow:auto}
+.fan{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:12px}.fan button{padding:12px 4px;font-size:16px;background:#374151;color:#f9fafb}.fan button.active{background:#f59e0b;color:#111827}
+input[type=text],input:not([type]){width:100%;box-sizing:border-box;background:#111827;color:#f9fafb;border:1px solid #4b5563;border-radius:10px;padding:10px;font-size:16px;margin-top:8px}
+.bar{height:14px;background:#374151;border-radius:8px;overflow:hidden;margin-top:10px}.bar>div{height:100%;background:#22c55e;width:0;transition:width .4s}
+.blocks{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:12px}
+.block{background:#111827;border:1px solid #374151;border-radius:10px;padding:8px 2px;text-align:center}
+.block .n{color:#9ca3af;font-size:11px}.block .v{font-size:14px;font-weight:800}
+.block.min{border-color:#ef4444;background:#450a0a}.block.max{border-color:#22c55e;background:#052e16}
+.barwrap{height:110px;display:flex;align-items:flex-end;background:#0b1220;border-radius:6px;margin:6px 3px;overflow:hidden}
+.barfill{width:100%;height:10%;background:#22c55e;border-radius:6px 6px 0 0;transition:height .35s,background .35s}
+.block .dev{font-size:11px;font-weight:700;margin-top:2px}
+.diag{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:12px}
+.diagcell{background:#111827;border:1px solid #374151;border-radius:10px;padding:7px 2px;text-align:center;font-size:11px;color:#d1d5db}
+.diagcell .n{color:#9ca3af;font-size:11px}.diagcell b{display:block;font-size:13px;margin:2px 0}
+.diagcell.bad{border-color:#ef4444;background:#450a0a}
+#resetDiag{background:#374151;color:#f9fafb;font-size:15px;padding:11px;margin-top:12px}
+#verdict{font-size:16px;font-weight:700;line-height:1.45}
+.note{color:#9ca3af;font-size:13px;margin-top:8px;line-height:1.4}
+label.chk{display:block;margin-top:12px;color:#d1d5db;font-size:14px}
+.logbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.logbtns button{background:#374151;color:#f9fafb;font-size:15px;padding:12px 6px}
+@media(max-width:420px){.blocks{grid-template-columns:repeat(7,1fr);gap:4px}.diag{grid-template-columns:repeat(4,1fr)}.value{font-size:27px}.block .v{font-size:12px}.barwrap{height:90px}}
+</style>
+</head>
+<body>
+<h1>Auris OBD2</h1>
+<button id="connect">Подключиться к OBD2</button>
+<div id="btSupport" class="note" style="text-align:center"></div>
+<div class="grid">
+<div class="card"><div class="label">Обороты двигателя</div><div class="value"><span id="rpm">—</span> <span class="unit">об/мин</span></div></div>
+<div class="card"><div class="label">Скорость</div><div class="value"><span id="speed">—</span> <span class="unit">км/ч</span></div></div>
+<div class="card"><div class="label">Температура ОЖ</div><div class="value"><span id="coolant">—</span> <span class="unit">°C</span></div></div>
+<div class="card"><div class="label">Напряжение 12В</div><div class="value"><span id="voltage">—</span> <span class="unit">В</span></div></div>
+<div class="card"><div class="label">Пробег за сессию</div><div class="value"><span id="trip">0.0</span> <span class="unit">км</span></div></div>
+<div class="card"><div class="label">Одометр / расчётный пробег</div><div class="value"><span id="odo">—</span> <span class="unit">км</span></div><input id="odoStart" inputmode="numeric" placeholder="Текущий пробег с приборки, км"></div>
+</div>
+
+<h2>Гибридная батарея</h2>
+<div class="card">
+<div class="label">Заряд батареи (SOC)</div>
+<div class="value"><span id="soc">—</span> <span class="unit">%</span></div>
+<div class="bar"><div id="socBar"></div></div>
+<div class="note" id="socExtra">SOC min/max, при включении и Delta SOC появятся после подключения.</div>
+</div>
+<div class="grid">
+<div class="card"><div class="label">Напряжение батареи</div><div class="value"><span id="packV">—</span> <span class="unit">В</span></div></div>
+<div class="card"><div class="label">Ток батареи</div><div class="value"><span id="packA">—</span> <span class="unit">А</span></div><div class="note" id="packADir">+ разряд, − заряд</div></div>
+<div class="card"><div class="label">Мощность батареи</div><div class="value"><span id="packKw">—</span> <span class="unit">кВт</span></div><div class="note" id="packKwDir">+ отдаёт, − заряжается</div></div>
+<div class="card"><div class="label">Разброс блоков</div><div class="value"><span id="blockDelta">—</span> <span class="unit">В</span></div><div class="note" id="blockMinMax">мин / макс блок</div></div>
+<div class="card small"><div class="label">Лимит заряда / разряда</div><div class="value"><span id="chgLim">—</span> / <span id="disLim">—</span> <span class="unit">кВт</span></div></div>
+<div class="card small"><div class="label">Среднее напряжение блока</div><div class="value"><span id="blockAvg">—</span> <span class="unit">В</span></div></div>
+</div>
+
+<div class="card" style="margin-top:12px">
+<div class="label">Блоки батареи V01–V14 (каждый блок = 2 модуля)</div>
+<div class="blocks" id="blocks"></div>
+<div class="note">Столбик прыгает по напряжению блока, шкала — среднее ±0,6 В, поэтому разброс видно хорошо. Под столбиком отклонение от среднего в мВ: минус — блок ниже среднего (проседает), плюс — выше. Зелёный — в пределах 100 мВ, жёлтый — до 200 мВ, красный — дальше.</div>
+</div>
+
+<div class="card" style="margin-top:12px">
+<div class="label">Диагностика батареи за сессию</div>
+<div id="diagSummary" style="margin-top:8px;font-size:15px;line-height:1.5">Пока нет данных. Прокатись с разгонами и рекуперацией — здесь соберётся, какой блок проседает под нагрузкой и какой вспухает при заряде.</div>
+<div class="diag" id="diag"></div>
+<div class="note">В каждой ячейке: худшая просадка блока от среднего за сессию (мВ) и сколько замеров он был самым слабым. Красным подсвечен блок с самой глубокой просадкой.</div>
+<button id="resetDiag">Сбросить диагностику</button>
+</div>
+
+<div class="grid">
+<div class="card small"><div class="label">Температура входящего воздуха</div><div class="value"><span id="tIntake">—</span> <span class="unit">°C</span></div></div>
+<div class="card small"><div class="label">Макс. температура батареи</div><div class="value"><span id="tMax">—</span> <span class="unit">°C</span></div></div>
+<div class="card small"><div class="label">Датчик TB1</div><div class="value"><span id="t1">—</span> <span class="unit">°C</span></div></div>
+<div class="card small"><div class="label">Датчик TB2</div><div class="value"><span id="t2">—</span> <span class="unit">°C</span></div></div>
+<div class="card small"><div class="label">Датчик TB3</div><div class="value"><span id="t3">—</span> <span class="unit">°C</span></div></div>
+<div class="card small"><div class="label">Разброс температур</div><div class="value"><span id="tDelta">—</span> <span class="unit">°C</span></div></div>
+</div>
+
+<div class="card" style="margin-top:12px"><div class="label">Оценка по текущим данным</div><div id="verdict" style="margin-top:8px">Пока нет данных батареи.</div></div>
+
+<div class="grid">
+<div class="card small"><div class="label">За сессию: отдано / принято</div><div class="value"><span id="kwhOut">0.00</span> / <span id="kwhIn">0.00</span> <span class="unit">кВт·ч</span></div></div>
+<div class="card small"><div class="label">За сессию: оборот заряда</div><div class="value"><span id="ahTurn">0.00</span> <span class="unit">А·ч</span></div></div>
+<div class="card small"><div class="label">Макс. разброс за сессию</div><div class="value"><span id="maxDeltaSeen">—</span> <span class="unit">В</span></div></div>
+<div class="card small"><div class="label">Макс. температура за сессию</div><div class="value"><span id="maxTempSeen">—</span> <span class="unit">°C</span></div></div>
+</div>
+
+<div class="card" style="margin-top:12px"><div class="label">Вентилятор гибридной батареи</div><div class="value" style="font-size:24px"><span id="fanMode">Авто</span></div><div class="fan" id="fanButtons"></div><div class="label" style="margin-top:8px">Авто = управление машиной. 1–6 = ручная скорость, команда повторяется, пока страница открыта.</div></div>
+
+<div class="card" style="margin-top:12px">
+<div class="label">Настройки машины</div>
+<div id="settingsInfo" style="margin-top:8px;font-size:15px;line-height:1.5">Нажми «Проверить настройки» — прочитаю текущие значения, ничего не записывая.</div>
+<div class="logbtns">
+<button id="readSettings">Проверить настройки</button>
+<button id="toggleReverse">Пищалка заднего хода: переключить</button>
+<button id="toggleSeatbelt">Пищалка ремней: переключить</button>
+<button id="readCalId">ID прошивки двигателя</button>
+</div>
+<div class="note">Запись только после подтверждения и с проверкой чтением после записи. Если блок не ответит на чтение — запись не делается.<br>
+Автозакрытие дверей проверяется без OBD: READY, тормоз, селектор в N, держать кнопку запирания дверей 5 секунд. Щёлкнули замки — функция есть и переключилась, повторная процедура выключает. Тишина — функции в этой машине нет.</div>
+</div>
+
+<label class="chk"><input type="checkbox" id="verbose"> Подробный лог всех команд</label>
+<div class="note" id="logInfo">Лог и данные записываются прямо в странице и сохраняются автоматически. Строк данных: 0</div>
+<div class="logbtns">
+<button id="copyLog">Скопировать лог</button>
+<button id="shareLog">Поделиться логом</button>
+<button id="dlLog">Скачать лог (.txt)</button>
+<button id="dlCsv">Скачать данные (.csv)</button>
+<button id="clearLog">Очистить лог и данные</button>
+</div>
+<div id="log"></div>
+<script>
+let device, rx, tx, buffer='', fanSpeed=0, tripKm=0, lastSpeedTime=null, odoFromCar=null;
+let lastHybridTime=null, kwhOut=0, kwhIn=0, ahTurn=0, maxDeltaSeen=null, maxTempSeen=null;
+const seenRaw={}; let socMode=null;
+const logEl=document.getElementById('log');
+const $=id=>document.getElementById(id);
+function log(s){logEl.textContent += s+'\n'; logEl.scrollTop=logEl.scrollHeight; persist();}
+// --- Запись лога и данных прямо в странице ---
+const CSV_HEADER='time,rpm,speed_kmh,coolant_c,soc_pct,pack_v,pack_a,pack_kw,block_delta_v,min_block,max_block,min_v,max_v,avg_block_v,t_intake_c,tb1_c,tb2_c,tb3_c,charge_limit_kw,discharge_limit_kw,delta_soc_pct,fan,V01,V02,V03,V04,V05,V06,V07,V08,V09,V10,V11,V12,V13,V14';
+let dataRows=[]; const lastStd={rpm:'',speed:'',coolant:''}; let saveTimer=null;
+function persist(){
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{try{
+    localStorage.setItem('aurisLog',logEl.textContent.slice(-200000));
+    localStorage.setItem('aurisCsv',dataRows.slice(-5000).join('\n'));
+  }catch(e){}},800);
+}
+function updateLogInfo(){$('logInfo').textContent='Лог и данные записываются прямо в странице и сохраняются автоматически. Строк данных: '+dataRows.length;}
+try{
+  const savedLog=localStorage.getItem('aurisLog'), savedCsv=localStorage.getItem('aurisCsv');
+  if(savedCsv) dataRows=savedCsv.split('\n').filter(x=>x.trim());
+  if(savedLog) logEl.textContent=savedLog+'\n--- новая сессия '+new Date().toLocaleString()+' ---\n';
+}catch(e){}
+function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'_'+p(d.getHours())+'-'+p(d.getMinutes())+'-'+p(d.getSeconds());}
+function downloadFile(name,text,type){
+  const blob=new Blob([text],{type:type||'text/plain;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
+}
+async function copyText(text){
+  try{await navigator.clipboard.writeText(text);return true;}catch(e){}
+  const ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  let ok=false; try{ok=document.execCommand('copy');}catch(e){}
+  ta.remove(); return ok;
+}
+function csvText(){return CSV_HEADER+'\n'+dataRows.join('\n')+'\n';}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+function fmt(v,d){return (v===null||v===undefined||!isFinite(v))?'—':v.toFixed(d);}
+
+const blockEls=[];
+for(let i=0;i<14;i++){
+  const d=document.createElement('div'); d.className='block';
+  d.innerHTML='<div class="v">—</div><div class="barwrap"><div class="barfill"></div></div><div class="n">V'+String(i+1).padStart(2,'0')+'</div><div class="dev">—</div>';
+  $('blocks').appendChild(d); blockEls.push(d);
+}
+// Диагностика за сессию: худшие отклонения каждого блока и разброс под нагрузкой/зарядом.
+let diag=[], diagSamples=0, worstDeltaDis=null, worstDeltaChg=null;
+function resetDiagData(){
+  diag=Array.from({length:14},()=>({minDev:null,maxDev:null,weakest:0}));
+  diagSamples=0; worstDeltaDis=null; worstDeltaChg=null;
+  renderDiag(null);
+}
+const diagEls=[];
+for(let i=0;i<14;i++){
+  const d=document.createElement('div'); d.className='diagcell';
+  d.innerHTML='<div class="n">V'+String(i+1).padStart(2,'0')+'</div><b>—</b><span>слабый: 0</span>';
+  $('diag').appendChild(d); diagEls.push(d);
+}
+function renderDiag(summary){
+  let worstI=-1, worstVal=0;
+  diag.forEach((d,i)=>{ if(d.minDev!==null && d.minDev<worstVal){worstVal=d.minDev; worstI=i;} });
+  diag.forEach((d,i)=>{
+    diagEls[i].querySelector('b').textContent=d.minDev===null?'—':Math.round(d.minDev*1000)+' мВ';
+    diagEls[i].querySelector('span').textContent='слабый: '+d.weakest;
+    diagEls[i].classList.toggle('bad',i===worstI && worstVal<-0.2);
+  });
+  if(summary) $('diagSummary').innerHTML=summary;
+}
+function updateDiag(blocks,current){
+  if(!blocks) return;
+  const avg=blocks.reduce((a,x)=>a+x,0)/14;
+  const mn=Math.min.apply(null,blocks), mx=Math.max.apply(null,blocks), delta=mx-mn;
+  const mnI=blocks.indexOf(mn);
+  diagSamples++;
+  blocks.forEach((v,i)=>{
+    const dev=v-avg;
+    if(diag[i].minDev===null||dev<diag[i].minDev) diag[i].minDev=dev;
+    if(diag[i].maxDev===null||dev>diag[i].maxDev) diag[i].maxDev=dev;
+  });
+  diag[mnI].weakest++;
+  if(current!==null && current>15 && (!worstDeltaDis||delta>worstDeltaDis.delta))
+    worstDeltaDis={delta,current,block:mnI+1};
+  if(current!==null && current<-15 && (!worstDeltaChg||delta>worstDeltaChg.delta))
+    worstDeltaChg={delta,current,block:mnI+1};
+  // Самый частый слабый блок
+  let freqI=0; diag.forEach((d,i)=>{if(d.weakest>diag[freqI].weakest)freqI=i;});
+  let s='Замеров: <b>'+diagSamples+'</b>. Чаще всех самый слабый — <b>V'+String(freqI+1).padStart(2,'0')+'</b> ('+diag[freqI].weakest+' замеров, худшая просадка '+Math.round(diag[freqI].minDev*1000)+' мВ от среднего).';
+  if(worstDeltaDis) s+='<br>Худший разброс под нагрузкой: <b>'+worstDeltaDis.delta.toFixed(3)+' В</b> при токе +'+worstDeltaDis.current.toFixed(0)+' А, проседал V'+String(worstDeltaDis.block).padStart(2,'0')+'.';
+  else s+='<br>Под нагрузкой (ток &gt; +15 А) замеров ещё не было — нужен разгон на батарее.';
+  if(worstDeltaChg) s+='<br>Худший разброс при заряде: <b>'+worstDeltaChg.delta.toFixed(3)+' В</b> при токе '+worstDeltaChg.current.toFixed(0)+' А, ниже всех был V'+String(worstDeltaChg.block).padStart(2,'0')+'.';
+  else s+='<br>При заряде (ток &lt; −15 А) замеров ещё не было — нужна рекуперация или зарядка от двигателя.';
+  const wd=Math.max(worstDeltaDis?worstDeltaDis.delta:0,worstDeltaChg?worstDeltaChg.delta:0);
+  if(wd>0) s+='<br>'+(wd<=0.25?'По нагрузке батарея выглядит ровно.':wd<=0.4?'Разброс под нагрузкой повышенный — слабый блок уже виден, следи за ним.':'Разброс под нагрузкой большой — слабый блок заметно отстаёт, это повод для проверки батареи.');
+  renderDiag(s);
+}
+
+resetDiagData();
+async function connect(){
+  if(!navigator.bluetooth){log('Web Bluetooth не поддерживается в этом браузере');return;}
+  device=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['0000fff0-0000-1000-8000-00805f9b34fb','6e400001-b5a3-f393-e0a9-e50e24dcca9e','0000180f-0000-1000-8000-00805f9b34fb']});
+  log('Выбрано: '+(device.name||device.id));
+  const server=await device.gatt.connect();
+  const services=await server.getPrimaryServices();
+  rx=null; tx=null;
+  for(const s of services){
+    const chars=await s.getCharacteristics();
+    for(const c of chars){
+      log('Сервис '+s.uuid+' характеристика '+c.uuid+' write='+!!c.properties.write+' writeNoResp='+!!c.properties.writeWithoutResponse+' notify='+!!c.properties.notify);
+      // iOS V-TEC / ELM327 BLE: fff1 = ответы (notify), fff2 = команды (write).
+      // Сервис 180f (battery) не трогаем: startNotifications на нём даёт GATT Error: Not supported.
+      if(c.uuid.startsWith('0000fff1')) rx=c;
+      else if(c.uuid.startsWith('0000fff2')) tx=c;
+      else if(s.uuid.startsWith('0000fff0') || s.uuid.startsWith('6e400001')){
+        if(c.properties.notify && !rx) rx=c;
+        if((c.properties.write || c.properties.writeWithoutResponse) && !tx) tx=c;
+      }
+    }
+  }
+  log('Выбрано для OBD: rx='+(rx?rx.uuid:'нет')+' tx='+(tx?tx.uuid:'нет'));
+  if(!rx || !tx){log('Не нашёл BLE характеристики ELM327. Скорее всего адаптер классический SPP.');return;}
+  await rx.startNotifications();
+  rx.addEventListener('characteristicvaluechanged',e=>{
+    buffer += new TextDecoder().decode(e.target.value);
+  });
+  await cmd('ATZ'); await cmd('ATE0'); await cmd('ATL0'); await cmd('ATS0'); await cmd('ATSP0');
+  await cmd('ATCAF1',true); await cmd('ATAL',true); // длинные ответы гибридки (multi-frame CAN)
+  try{const ob=payloadBytes(await cmd('01A6',true),'01A6');if(ob&&ob.length>=4){odoFromCar=((ob[0]*16777216)+(ob[1]*65536)+(ob[2]*256)+ob[3])/10;updateOdo();log('Одометр из OBD: '+odoFromCar.toFixed(1)+' км');}}catch(e){}
+  log('Готово, читаю данные...');
+  poll();
+}
+async function writeCmd(text){
+  const data=new TextEncoder().encode(text+'\r');
+  for(let i=0;i<data.length;i+=20){
+    const chunk=data.slice(i,i+20);
+    if(tx.properties.writeWithoutResponse) await tx.writeValueWithoutResponse(chunk);
+    else await tx.writeValue(chunk);
+    await sleep(30);
+  }
+}
+// Команды строго по очереди: опрос и кнопки настроек не должны пересекаться.
+let cmdChain=Promise.resolve();
+function cmd(text,quiet){
+  let result;
+  cmdChain=cmdChain.then(async()=>{result=await rawCmd(text,quiet);}).catch(()=>{});
+  return cmdChain.then(()=>result);
+}
+async function rawCmd(text,quiet){
+  buffer='';
+  await writeCmd(text);
+  const start=Date.now();
+  while(Date.now()-start<2500){
+    if(buffer.includes('>')) break;
+    await sleep(40);
+  }
+  const out=buffer.replace(/\r/g,' ').trim();
+  if(!quiet || $('verbose').checked) log(text+' -> '+out);
+  return out;
+}
+// Достаёт байты данных после маркера ответа: 01xx -> 41xx, 21xx -> 61xx.
+// Понимает форматы ELM327:
+//  - собранный ответ одной строкой: 6181....
+//  - multi-frame по строкам: 7EA10206181.. / 7EA21.. / 7EA22..
+//  - формат этого адаптера (проверено на машине 23.12.2026):
+//    "023 0:618131683126 1:30FD30C430B430 2:..." — длина, номер кадра с двоеточием.
+function payloadBytes(resp,modePid){
+  const marker=((parseInt(modePid.slice(0,2),16)+0x40).toString(16).toUpperCase().padStart(2,'0'))+modePid.slice(2).toUpperCase();
+  let payload='';
+  const tokens=String(resp).toUpperCase().replace(/SEARCHING|NO DATA|UNABLE TO CONNECT|STOPPED|ERROR|\?|>/g,' ').split(/\s+/);
+  for(let token of tokens){
+    if(!token) continue;
+    let hex, numbered=false;
+    if(token.includes(':')){ hex=token.split(':').slice(1).join('').replace(/[^0-9A-F]/g,''); numbered=true; }
+    else hex=token.replace(/[^0-9A-F]/g,'');
+    if(!hex) continue;
+    if(!numbered && /^(7EA|7E8|7E2|7E0|7DF)/.test(hex) && hex.length>3) hex=hex.slice(3);
+    const i=hex.indexOf(marker);
+    if(i>=0 && !payload){ payload+=hex.slice(i+4); continue; }
+    if(payload){
+      // Продолжение: в numbered-формате это чистые данные, в ISO-TP первый байт — номер кадра.
+      payload+=(!numbered && /^2[0-9A-F]/.test(hex)) ? hex.slice(2) : hex;
+    }
+    // Токены до маркера (длина ответа, заголовок) пропускаем.
+  }
+  if(!payload) return null;
+  const arr=[];
+  for(let j=0;j+1<payload.length;j+=2) arr.push(parseInt(payload.slice(j,j+2),16));
+  return arr;
+}
+function u16(b,i){return b[i]*256+b[i+1];}
+
+async function readHybrid(){
+  // Гибридный ECU: заголовок 7E2, ответ 7EA (Prius 30 / Auris HSD).
+  await cmd('ATSH7E2',true);
+  await cmd('ATCRA7EA',true);
+  let packV=null, packA=null, blocksArr=null, deltaV=null, mnI=null, mxI=null, temps=null, socV=null, chgLim=null, disLim=null, deltaSoc=null;
+
+  // 2181: V01..V14 (по 2 байта, *79.99/65535), затем напряжение 12В.
+  let resp=await cmd('2181',true);
+  if(!seenRaw['2181']){seenRaw['2181']=1;log('2181 raw -> '+resp);}
+  let b=payloadBytes(resp,'2181');
+  if(b && b.length>=28){
+    const blocks=[];
+    for(let i=0;i<14;i++) blocks.push(u16(b,i*2)*79.99/65535);
+    packV=blocks.reduce((a,x)=>a+x,0);
+    const mn=Math.min.apply(null,blocks), mx=Math.max.apply(null,blocks);
+    mnI=blocks.indexOf(mn); mxI=blocks.indexOf(mx); const delta=mx-mn;
+    blocksArr=blocks; deltaV=delta;
+    const avg=packV/14;
+    blocks.forEach((v,i)=>{
+      const dev=v-avg;
+      blockEls[i].querySelector('.v').textContent=v.toFixed(2);
+      blockEls[i].classList.toggle('min',i===mnI);
+      blockEls[i].classList.toggle('max',i===mxI);
+      // Столбик: шкала среднее ±0,6 В, чтобы прыжки и разброс было видно.
+      const pct=Math.max(4,Math.min(100,(v-(avg-0.6))/1.2*100));
+      const fill=blockEls[i].querySelector('.barfill');
+      fill.style.height=pct+'%';
+      fill.style.background=Math.abs(dev)<=0.1?'#22c55e':(Math.abs(dev)<=0.2?'#eab308':'#ef4444');
+      const devEl=blockEls[i].querySelector('.dev');
+      devEl.textContent=(dev>=0?'+':'')+Math.round(dev*1000);
+      devEl.style.color=dev<-0.2?'#f87171':(dev<-0.1?'#facc15':'#9ca3af');
+    });
+    $('packV').textContent=fmt(packV,1);
+    $('blockDelta').textContent=fmt(delta,3);
+    $('blockAvg').textContent=fmt(packV/14,2);
+    $('blockMinMax').textContent='мин V'+String(mnI+1).padStart(2,'0')+' '+mn.toFixed(2)+' В · макс V'+String(mxI+1).padStart(2,'0')+' '+mx.toFixed(2)+' В';
+    if(maxDeltaSeen===null||delta>maxDeltaSeen){maxDeltaSeen=delta;$('maxDeltaSeen').textContent=fmt(delta,3);}
+    if(b.length>=30){
+      const aux=u16(b,28)*79.9/65535-40;
+      if(aux>5&&aux<20) $('voltage').textContent=fmt(aux,2);
+    }
+    updateVerdict(delta,mnI);
+  }
+
+  // 2187: воздух на входе, TB1, TB2, TB3 (по 2 байта, *255.9/65535-50).
+  resp=await cmd('2187',true);
+  if(!seenRaw['2187']){seenRaw['2187']=1;log('2187 raw -> '+resp);}
+  b=payloadBytes(resp,'2187');
+  if(b && b.length>=8){
+    const t=[0,1,2,3].map(i=>u16(b,i*2)*255.9/65535-50); temps=t;
+    $('tIntake').textContent=fmt(t[0],1);
+    $('t1').textContent=fmt(t[1],1); $('t2').textContent=fmt(t[2],1); $('t3').textContent=fmt(t[3],1);
+    const tb=t.slice(1), tmx=Math.max.apply(null,tb), tmn=Math.min.apply(null,tb);
+    $('tMax').textContent=fmt(tmx,1); $('tDelta').textContent=fmt(tmx-tmn,1);
+    if(maxTempSeen===null||tmx>maxTempSeen){maxTempSeen=tmx;$('maxTempSeen').textContent=fmt(tmx,1);}
+  }
+
+  // 2198: ток, лимиты заряда/разряда, Delta SOC, SOC при включении/min/max.
+  // Текущего SOC здесь нет (проверено логом 23.12.2026: ответ 8 байт) — SOC берём ниже.
+  resp=await cmd('2198',true);
+  if(!seenRaw['2198']){seenRaw['2198']=1;log('2198 raw -> '+resp);}
+  b=payloadBytes(resp,'2198');
+  if(b && b.length>=8){
+    packA=u16(b,0)/100-327.68;
+    $('packA').textContent=fmt(packA,1);
+    $('packADir').textContent=packA>0.5?'разряд (батарея отдаёт)':(packA<-0.5?'заряд (батарея принимает)':'почти ноль');
+    chgLim=b[2]/2-64; disLim=b[3]/2-64; deltaSoc=b[4]/2;
+    $('chgLim').textContent=fmt(chgLim,1);
+    $('disLim').textContent=fmt(disLim,1);
+    // Последний байт 2198 в логах 23.12.2026 менялся 0x68 -> 0x2E и на SOC min не похож,
+    // поэтому не подписываем его как SOC, пока не выясним, что это.
+    $('socExtra').textContent='Delta SOC '+fmt(b[4]/2,1)+' % · SOC при включении '+fmt(b[5]/2,1)+' % · SOC max '+fmt(b[6]/2,1)+' %';
+  }
+
+  // SOC: основной источник 015B (A*20/51) на заголовке 7E2, запасной 2101 байт V (21).
+  // Первый цикл пробуем оба и пишем raw в лог для сверки, дальше — только рабочий.
+  let soc=null;
+  if(socMode!=='2101'){
+    resp=await cmd('015B',true);
+    if(!seenRaw['015B']){seenRaw['015B']=1;log('015B raw -> '+resp);}
+    b=payloadBytes(resp,'015B');
+    if(b && b.length>=1){const s=b[0]*20/51; if(s>0&&s<=100){soc=s; socMode='015B';}}
+  }
+  if(soc===null){
+    resp=await cmd('2101',true);
+    if(!seenRaw['2101']){seenRaw['2101']=1;log('2101 raw -> '+resp);}
+    b=payloadBytes(resp,'2101');
+    if(b && b.length>21){const s=b[21]*20/51; if(s>0&&s<=100){soc=s; socMode='2101';}}
+  } else if(!seenRaw['2101']){
+    // Один раз сверяем второй источник, даже если первый уже работает.
+    resp=await cmd('2101',true); seenRaw['2101']=1; log('2101 raw -> '+resp);
+  }
+  if(soc!==null){
+    socV=soc;
+    $('soc').textContent=fmt(soc,1);
+    $('socBar').style.width=soc+'%';
+    $('socBar').style.background=(soc<35||soc>85)?'#ef4444':'#22c55e';
+  }
+
+  // 2192: мин/макс блок глазами ECU и число блоков — для сверки, в лог один раз.
+  resp=await cmd('2192',true);
+  if(!seenRaw['2192']){seenRaw['2192']=1;log('2192 raw -> '+resp);
+    b=payloadBytes(resp,'2192');
+    // Номера блоков ECU отдаёт с нуля (проверено логом), показываем с единицы.
+    if(b&&b.length>=7) log('ECU: мин блок '+fmt(u16(b,0)*79.99/65535,2)+' В (V'+String(b[2]+1).padStart(2,'0')+'), макс '+fmt(u16(b,3)*79.99/65535,2)+' В (V'+String(b[5]+1).padStart(2,'0')+'), блоков: '+b[6]);
+  }
+
+  if(packV!==null && packA!==null){
+    const kw=packV*packA/1000;
+    $('packKw').textContent=fmt(kw,2);
+    $('packKwDir').textContent=kw>0.2?'батарея отдаёт':(kw<-0.2?'батарея заряжается':'почти ноль');
+    const now=Date.now();
+    if(lastHybridTime){
+      const dt=(now-lastHybridTime)/1000;
+      if(dt>0&&dt<5){
+        ahTurn+=Math.abs(packA)*dt/3600;
+        if(kw>0)kwhOut+=kw*dt/3600; else kwhIn+=-kw*dt/3600;
+        $('ahTurn').textContent=fmt(ahTurn,2);
+        $('kwhOut').textContent=fmt(kwhOut,2); $('kwhIn').textContent=fmt(kwhIn,2);
+      }
+    }
+    lastHybridTime=now;
+  }
+
+  updateDiag(blocksArr,packA);
+
+  // Одна строка данных за каждый цикл опроса — для CSV.
+  if(packV!==null||socV!==null){
+    const f=(v,d)=>(v===null||v===undefined||!isFinite(v))?'':v.toFixed(d);
+    const kw=(packV!==null&&packA!==null)?packV*packA/1000:null;
+    const row=[new Date().toISOString(),lastStd.rpm,lastStd.speed,lastStd.coolant,
+      f(socV,1),f(packV,1),f(packA,2),f(kw,3),f(deltaV,3),
+      mnI===null?'':mnI+1,mxI===null?'':mxI+1,
+      blocksArr?f(Math.min.apply(null,blocksArr),3):'',blocksArr?f(Math.max.apply(null,blocksArr),3):'',
+      packV!==null?f(packV/14,3):'',
+      temps?f(temps[0],1):'',temps?f(temps[1],1):'',temps?f(temps[2],1):'',temps?f(temps[3],1):'',
+      f(chgLim,1),f(disLim,1),f(deltaSoc,1),fanSpeed===0?'auto':fanSpeed]
+      .concat(blocksArr?blocksArr.map(v=>v.toFixed(3)):Array(14).fill('')).join(',');
+    dataRows.push(row);
+    if(dataRows.length>10000) dataRows=dataRows.slice(-10000);
+    updateLogInfo(); persist();
+  }
+
+  if(fanSpeed>0) await cmd('3081000'+fanSpeed,true);
+  await cmd('ATSH7DF',true);
+  await cmd('ATAR',true);
+}
+function updateVerdict(delta,mnI){
+  let s;
+  if(delta<=0.15) s='Разброс блоков отличный ('+delta.toFixed(3)+' В).';
+  else if(delta<=0.25) s='Разброс блоков нормальный ('+delta.toFixed(3)+' В).';
+  else if(delta<=0.40) s='Разброс повышенный ('+delta.toFixed(3)+' В), самый слабый — V'+String(mnI+1).padStart(2,'0')+'. Следи за ним под нагрузкой.';
+  else s='Разброс большой ('+delta.toFixed(3)+' В), выбивается блок V'+String(mnI+1).padStart(2,'0')+'. Это уже повод проверять батарею под нагрузкой.';
+  if(maxTempSeen!==null&&maxTempSeen>=45) s+=' Батарея грелась до '+maxTempSeen.toFixed(1)+' °C — вентилятор на 4–6 ей поможет.';
+  $('verdict').textContent=s;
+}
+
+async function poll(){
+  while(device && device.gatt.connected){
+    try{
+      let b=payloadBytes(await cmd('010C',true),'010C');
+      if(b && b.length>=2){lastStd.rpm=Math.round(((b[0]*256)+b[1])/4);$('rpm').textContent=lastStd.rpm;}
+      b=payloadBytes(await cmd('010D',true),'010D');
+      if(b && b.length>=1){lastStd.speed=b[0];$('speed').textContent=b[0];const now=Date.now();if(lastSpeedTime)tripKm+=b[0]*(now-lastSpeedTime)/3600000;lastSpeedTime=now;$('trip').textContent=tripKm.toFixed(1);updateOdo();}
+      b=payloadBytes(await cmd('0105',true),'0105');
+      if(b && b.length>=1){lastStd.coolant=b[0]-40;$('coolant').textContent=lastStd.coolant;}
+      await readHybrid();
+      const v=await cmd('ATRV',true);
+      const m=v.match(/([0-9]+(?:\.[0-9]+)?)V/i);
+      if(m && $('voltage').textContent==='—') $('voltage').textContent=m[1];
+    }catch(e){log('Ошибка: '+e.message); await sleep(1000);}
+    await sleep(300);
+  }
+}
+const fanButtons=document.getElementById('fanButtons');
+[0,1,2,3,4,5,6].forEach(n=>{const b=document.createElement('button');b.textContent=n===0?'Авто':n;b.dataset.speed=n;if(n===0)b.classList.add('active');b.onclick=()=>{fanSpeed=n;document.querySelectorAll('#fanButtons button').forEach(x=>x.classList.toggle('active',+x.dataset.speed===n));document.getElementById('fanMode').textContent=n===0?'Авто':'Скорость '+n;log('Вентилятор батареи: '+(n===0?'авто':'ручная скорость '+n));};fanButtons.appendChild(b);});
+const odoInput=document.getElementById('odoStart');odoInput.value=localStorage.getItem('aurisOdoStart')||'';odoInput.addEventListener('change',()=>{localStorage.setItem('aurisOdoStart',odoInput.value);updateOdo();});
+function updateOdo(){const start=parseFloat(odoInput.value);const v=odoFromCar!==null?odoFromCar:(isFinite(start)?start+tripKm:null);document.getElementById('odo').textContent=v===null?'—':v.toFixed(1);}
+updateLogInfo();
+$('resetDiag').onclick=()=>{resetDiagData();$('diagSummary').textContent='Диагностика сброшена. Прокатись с разгонами и рекуперацией.';log('Диагностика батареи сброшена.');};
+$('copyLog').onclick=async()=>{log(await copyText(logEl.textContent)?'Лог скопирован — вставь его в чат.':'Не удалось скопировать, попробуй «Скачать лог».');};
+$('dlLog').onclick=()=>downloadFile('auris-log-'+stamp()+'.txt',logEl.textContent);
+$('dlCsv').onclick=()=>downloadFile('auris-data-'+stamp()+'.csv',csvText(),'text/csv;charset=utf-8');
+$('shareLog').onclick=async()=>{
+  const files=[new File([logEl.textContent],'auris-log-'+stamp()+'.txt',{type:'text/plain'}),
+               new File([csvText()],'auris-data-'+stamp()+'.csv',{type:'text/csv'})];
+  try{
+    if(navigator.canShare && navigator.canShare({files})) await navigator.share({files,title:'Auris OBD2 лог'});
+    else if(navigator.share) await navigator.share({title:'Auris OBD2 лог',text:logEl.textContent.slice(-8000)});
+    else log('Поделиться не поддерживается здесь — жми «Скопировать лог» или «Скачать».');
+  }catch(e){ if(e.name!=='AbortError') log('Не удалось поделиться: '+e.message); }
+};
+$('clearLog').onclick=()=>{dataRows=[];logEl.textContent='';try{localStorage.removeItem('aurisLog');localStorage.removeItem('aurisCsv');}catch(e){}updateLogInfo();log('Лог и данные очищены.');};
+// --- Настройки приборки (7C0): пищалка заднего хода 21AC, ремней 21A7 ---
+async function readSetting(did){
+  await cmd('ATSH7C0',true); await cmd('ATCRA7C8',true);
+  const resp=await cmd('21'+did);
+  await cmd('ATSH7DF',true); await cmd('ATAR',true);
+  const b=payloadBytes(resp,'21'+did);
+  return (b&&b.length>=1)?b[0]:null;
+}
+async function writeSetting(did,value){
+  await cmd('ATSH7C0',true); await cmd('ATCRA7C8',true);
+  const resp=await cmd('3B'+did+value.toString(16).toUpperCase().padStart(2,'0'));
+  await cmd('ATSH7DF',true); await cmd('ATAR',true);
+  return resp;
+}
+function describeSettings(rev,seat){
+  const revTxt=rev===null?'не прочиталась':(rev===0x40?'один бип':(rev===0x00?'пищит непрерывно':'значение 0x'+rev.toString(16).toUpperCase()));
+  const seatTxt=seat===null?'не прочиталась':(seat===0x00?'выключена':(seat===0xC0?'включена':'значение 0x'+seat.toString(16).toUpperCase()));
+  $('settingsInfo').innerHTML='Пищалка заднего хода: <b>'+revTxt+'</b><br>Пищалка ремней: <b>'+seatTxt+'</b>';
+}
+async function refreshSettings(){
+  if(!device||!device.gatt.connected){$('settingsInfo').textContent='Сначала подключись к OBD2.';return null;}
+  const rev=await readSetting('AC'), seat=await readSetting('A7');
+  describeSettings(rev,seat);
+  log('Настройки: задний ход='+(rev===null?'нет ответа':'0x'+rev.toString(16).toUpperCase())+', ремни='+(seat===null?'нет ответа':'0x'+seat.toString(16).toUpperCase()));
+  return {rev,seat};
+}
+$('readSettings').onclick=()=>refreshSettings().catch(e=>log('Ошибка чтения настроек: '+e.message));
+$('toggleReverse').onclick=async()=>{
+  try{
+    const cur=await refreshSettings(); if(!cur||cur.rev===null){log('Задний ход не прочитался — запись не делаю.');return;}
+    const next=cur.rev===0x40?0x00:0x40;
+    if(!confirm('Пищалка заднего хода: '+(next===0x40?'сделать один бип':'вернуть непрерывную')+'?'))return;
+    await writeSetting('AC',next);
+    const after=await refreshSettings();
+    log(after&&after.rev===next?'Готово: пищалка заднего хода изменена и проверена чтением.':'Запись отправил, но проверка не подтвердила — смотри лог выше.');
+  }catch(e){log('Ошибка настройки заднего хода: '+e.message);}
+};
+$('toggleSeatbelt').onclick=async()=>{
+  try{
+    const cur=await refreshSettings(); if(!cur||cur.seat===null){log('Ремни не прочитались — запись не делаю.');return;}
+    const next=cur.seat===0x00?0xC0:0x00;
+    if(!confirm('Пищалка ремней: '+(next===0x00?'выключить':'включить обратно')+'? Лампочка ремней на приборке останется в любом случае.'))return;
+    await writeSetting('A7',next);
+    const after=await refreshSettings();
+    log(after&&after.seat===next?'Готово: пищалка ремней изменена и проверена чтением.':'Запись отправил, но проверка не подтвердила — смотри лог выше.');
+  }catch(e){log('Ошибка настройки ремней: '+e.message);}
+};
+$('readCalId').onclick=async()=>{
+  try{
+    if(!device||!device.gatt.connected){$('settingsInfo').textContent='Сначала подключись к OBD2.';return;}
+    await cmd('ATSH7DF',true); await cmd('ATAR',true);
+    const decode=async(pid)=>{
+      const b=payloadBytes(await cmd(pid),pid);
+      if(!b||b.length<2)return 'нет ответа';
+      const txt=b.slice(1).map(x=>x>=32&&x<127?String.fromCharCode(x):'').join('').trim();
+      return txt||('hex '+b.slice(1).map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' '));
+    };
+    const cal=await decode('0904'), cvn=await decode('0906'), name=await decode('090A');
+    $('settingsInfo').innerHTML='Calibration ID: <b>'+cal+'</b><br>CVN: <b>'+cvn+'</b><br>ECU: <b>'+name+'</b>';
+    log('Прошивка двигателя: CalID='+cal+', CVN='+cvn+', ECU='+name);
+  }catch(e){log('Ошибка чтения ID прошивки: '+e.message);}
+};
+$('btSupport').textContent=('bluetooth' in navigator)
+  ?'Web Bluetooth в этом браузере есть — это устройство может быть главным.'
+  :'Web Bluetooth здесь нет — это устройство главным быть не может, только гостем. Главный открывает страницу в Chrome на Android.';
+document.getElementById('connect').addEventListener('click',()=>connect().catch(e=>log('Ошибка подключения: '+e.message)));
+</script>
+</body>
+</html>
